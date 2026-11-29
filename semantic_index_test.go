@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	basev0 "github.com/codefly-dev/core/generated/go/codefly/base/v0"
-	codev0 "github.com/codefly-dev/core/generated/go/codefly/services/code/v0"
+	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
+	codev1 "github.com/codefly-dev/core/generated/go/codefly/services/code/v1"
 	gocode "github.com/codefly-dev/service-go/pkg/code"
 	"github.com/stretchr/testify/require"
 )
@@ -20,14 +20,14 @@ func TestCodeIndexesCallsInPackageInitializers(t *testing.T) {
 	service.SourceLocation = source
 	code := gocode.New(service.Service)
 
-	response, err := code.Execute(t.Context(), &codev0.CodeRequest{
-		Operation: &codev0.CodeRequest_GetSemanticIndex{GetSemanticIndex: &codev0.GetSemanticIndexRequest{}},
+	response, err := code.Execute(t.Context(), &codev1.CodeRequest{
+		Operation: &codev1.CodeRequest_GetSemanticIndex{GetSemanticIndex: &codev1.GetSemanticIndexRequest{}},
 	})
 	require.NoError(t, err)
 	require.Nil(t, response.GetFailure())
 	index := response.GetGetSemanticIndex()
 	require.NotNil(t, index)
-	require.Equal(t, basev0.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE, index.GetState())
+	require.Equal(t, basev1.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE, index.GetState())
 	require.True(t, index.GetFileCallsProjected())
 	require.Len(t, index.GetFiles(), 1)
 	file := index.GetFiles()[0]
