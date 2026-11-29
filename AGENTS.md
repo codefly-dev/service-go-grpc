@@ -82,8 +82,8 @@ generates: a defect is almost always observed in one repo and owned by another.
 
 ## Build and test
 
-Derived from `.github/workflows/ci.yml`: a `dependency-lock` gate, then
-`codefly-dev/core/.github/workflows/go-service-ci.yml@18555ee1d782b6b37957d16c0a9195f7cd6f44ed`.
+The [CI workflow](.github/workflows/ci.yml) runs a `dependency-lock` gate
+before invoking Core’s reusable Go service checks.
 
 ```bash
 go test ./... -count=1 -run '^Test(FactoryDependencyLocksMatchBase|BaseGeneratedServiceBuildsFromCleanModuleCache)$'
