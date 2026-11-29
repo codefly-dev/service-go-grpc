@@ -6,7 +6,7 @@ require (
 	buf.build/go/protovalidate v1.4.1
 	github.com/bufbuild/protocompile v0.14.1
 	github.com/codefly-dev/core v0.19.39
-	github.com/codefly-dev/service-go v0.0.77-0.20261125193301-7f46986eced5
+	github.com/codefly-dev/service-go v0.0.77
 	github.com/distribution/reference v0.6.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/mod v0.43.0
