@@ -523,7 +523,7 @@ const AlpineDigest = "sha256:ff7f0c727dd796aa36787bfcd9a64bf35a6ce72a73451b3359f
 var runtimeImage = &configurations.DockerImage{
 	Name:   "ghcr.io/codefly-dev/service-go-runtime",
 	Tag:    "go1.27.4-alpine3.23",
-	Digest: "sha256:e1d3481e5221865292d6a165617ddd399091060b2fdaca6098a43939987ebf9f",
+	Digest: "sha256:a85e65e3934b6336e23eef5c42a7423c0f3ec0193cdeaad5291b40c6b89f9ff0",
 }
 
 func main() {
