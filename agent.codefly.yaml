@@ -4,7 +4,7 @@ name: go-grpc
 version: 0.1.79
 source:
   directory: .
-  agent: codefly.dev/go:0.0.78
+  agent: codefly.dev/go:0.0.80
 release:
   owner: workflow
   workflow: releaser.yml
