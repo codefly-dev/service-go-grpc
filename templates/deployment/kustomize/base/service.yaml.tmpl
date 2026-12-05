@@ -11,8 +11,8 @@ spec:
 {{- if not .Deployment.Parameters.ConnectOnly }}
     - protocol: TCP
       name: grpc-port
-      port: 9090
-      targetPort: 9090
+      port: {{ .Deployment.Parameters.RPCPort }}
+      targetPort: {{ .Deployment.Parameters.RPCPort }}
 {{- end }}
 {{- with .Deployment.Parameters.RestPort }}
     - protocol: TCP
