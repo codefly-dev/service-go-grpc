@@ -1,5 +1,7 @@
-transport	base/code/main_test.go	net.DialTimeout	Exercises the generated gateway over its native HTTP routes and verifies response status and wire representation.
-transport	base/code/main_test.go	net/http.Client.Get	Exercises the generated gateway over its native HTTP routes and verifies response status and wire representation.
+transport	base/code/main_test.go	google.golang.org/grpc.NewClient	Asks each generated face, at the exact address the listener process bound, for that process's version over its own protocol, so another process holding the same port number cannot pass for it.
+transport	base/code/main_test.go	net/http.Client.Do	Asks each generated face, at the exact address the listener process bound, for that process's version over its own protocol, so another process holding the same port number cannot pass for it.
+transport	base/code/main_test.go	net/http.Client.Get	Asks each generated face, at the exact address the listener process bound, for that process's version over its own protocol, so another process holding the same port number cannot pass for it.
+transport	base/code/main_test.go	net/http.NewRequestWithContext	Asks each generated face, at the exact address the listener process bound, for that process's version over its own protocol, so another process holding the same port number cannot pass for it.
 transport	base/code/pkg/adapters/connect_bound_test.go	google.golang.org/grpc.NewClient	Tests generated bindings on a real listener and checks behavior for explicit HTTP and gRPC framing.
 transport	base/code/pkg/adapters/connect_bound_test.go	net/http.Client.Do	Tests generated bindings on a real listener and checks behavior for explicit HTTP and gRPC framing.
 transport	base/code/pkg/adapters/connect_bound_test.go	net/http.NewRequest	Tests generated bindings on a real listener and checks behavior for explicit HTTP and gRPC framing.
