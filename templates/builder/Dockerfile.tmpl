@@ -168,7 +168,7 @@ ENV {{.Key}}={{.Value}}
 USER appuser
 
 # Expose ports
-EXPOSE 8080 9090
+EXPOSE {{ .ImagePorts }}
 
 # Run the binary
 CMD ["./app"]

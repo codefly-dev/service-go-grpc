@@ -1,0 +1,37 @@
+transport	base/code/main_test.go	net.DialTimeout	Exercises the generated gateway over its native HTTP routes and verifies response status and wire representation.
+transport	base/code/main_test.go	net/http.Client.Get	Exercises the generated gateway over its native HTTP routes and verifies response status and wire representation.
+transport	base/code/pkg/adapters/connect_bound_test.go	google.golang.org/grpc.NewClient	Tests generated bindings on a real listener and checks behavior for explicit HTTP and gRPC framing.
+transport	base/code/pkg/adapters/connect_bound_test.go	net/http.Client.Do	Tests generated bindings on a real listener and checks behavior for explicit HTTP and gRPC framing.
+transport	base/code/pkg/adapters/connect_bound_test.go	net/http.NewRequest	Tests generated bindings on a real listener and checks behavior for explicit HTTP and gRPC framing.
+transport	base/code/pkg/adapters/connect_dialled_test.go	net.Dialer.DialContext	Supplies an instrumented connection to test the generated adapter dial path.
+transport	base/code/pkg/adapters/connect_gen_test.go	net.Dialer.DialContext	Checks the generated server accepts and rejects specific HTTP method, request and transport combinations.
+transport	base/code/pkg/adapters/connect_gen_test.go	net/http.NewRequest	Checks the generated server accepts and rejects specific HTTP method, request and transport combinations.
+transport	base/code/pkg/adapters/connect_json_test.go	net/http.NewRequestWithContext	Exercises explicit HTTP JSON encoding at the generated handler.
+transport	base/code/pkg/adapters/connect_only_test.go	google.golang.org/grpc.NewClient	Inspects scaffolded Connect-only listener behavior using the wire protocol selected by the test.
+transport	base/code/pkg/adapters/connect_timeout_test.go	google.golang.org/grpc.NewClient	Drives the listener using controlled socket and gRPC clients to verify timeouts and shutdown.
+transport	base/code/pkg/adapters/connect_timeout_test.go	net.Dial	Drives the listener using controlled socket and gRPC clients to verify timeouts and shutdown.
+transport	base/code/pkg/adapters/gateway_loopback_test.go	google.golang.org/grpc.NewClient	Instruments the connected peer to verify transport admission before any application bytes are sent.
+transport	base/code/pkg/adapters/gateway_loopback_test.go	net.Dialer.DialContext	Instruments the connected peer to verify transport admission before any application bytes are sent.
+transport	base/code/pkg/adapters/gateway_proxy_test.go	google.golang.org/grpc.NewClient	Tests the actual generated gateway dial path under a configured environment proxy.
+transport	base/code/pkg/adapters/listener_test.go	google.golang.org/grpc.NewClient	Probes the allocated listener and verifies startup, serving and shutdown.
+transport	base/code/pkg/adapters/listener_test.go	net/http.Client.Get	Probes the allocated listener and verifies startup, serving and shutdown.
+transport	base/code/pkg/adapters/rest_extension_test.go	net/http.Client.Do	Tests REST middleware and service-supplied gateway options on explicit HTTP messages.
+transport	base/code/pkg/adapters/rest_extension_test.go	net/http.NewRequest	Tests REST middleware and service-supplied gateway options on explicit HTTP messages.
+transport	base/code/pkg/adapters/server_gen_test.go	net/http.Client.Get	Verifies stopping the generated server closes its HTTP listener.
+transport	builder_sbom_coverage_test.go	google.golang.org/grpc.NewClient	Drives the generated Builder client over its test agent transport.
+transport	connect_only_test.go	google.golang.org/grpc.NewClient	Inspects scaffolded Connect-only listener behavior using the wire protocol selected by the test.
+transport	connect_only_test.go	net/http.DefaultClient.Do	Inspects scaffolded Connect-only listener behavior using the wire protocol selected by the test.
+transport	connect_only_test.go	net/http.NewRequestWithContext	Inspects scaffolded Connect-only listener behavior using the wire protocol selected by the test.
+transport	main_test.go	net/http.Client.Do	Exercises the generated gateway over its native HTTP routes and verifies response status and wire representation.
+transport	main_test.go	net/http.Client.Get	Exercises the generated gateway over its native HTTP routes and verifies response status and wire representation.
+transport	main_test.go	net/http.NewRequest	Exercises the generated gateway over its native HTTP routes and verifies response status and wire representation.
+vector	base/code/pkg/adapters/gateway_loopback_test.go	0.0.0.0:8080	Expected manifest port or synthetic peer value used to assert transport behavior.
+vector	base/code/pkg/adapters/gateway_loopback_test.go	127.0.0.1:8080	Expected manifest port or synthetic peer value used to assert transport behavior.
+vector	base/code/pkg/adapters/gateway_loopback_test.go	443	Expected manifest port or synthetic peer value used to assert transport behavior.
+vector	base/code/pkg/adapters/gateway_loopback_test.go	[::1]:8080	Expected manifest port or synthetic peer value used to assert transport behavior.
+vector	base/code/pkg/adapters/gateway_loopback_test.go	localhost:8080	Expected manifest port or synthetic peer value used to assert transport behavior.
+vector	connect_only_test.go	18081	Expected manifest port or synthetic peer value used to assert transport behavior.
+vector	deployment_test.go	13873	Expected manifest port or synthetic peer value used to assert transport behavior.
+vector	deployment_test.go	8080	Expected manifest port or synthetic peer value used to assert transport behavior.
+vector	deployment_test.go	8081	Expected manifest port or synthetic peer value used to assert transport behavior.
+vector	deployment_test.go	9090	Expected manifest port or synthetic peer value used to assert transport behavior.

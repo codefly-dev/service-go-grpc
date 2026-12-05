@@ -94,7 +94,7 @@ spec:
             # nothing.
 {{- if not .Deployment.Parameters.ConnectOnly }}
             - name: grpc
-              containerPort: 9090
+              containerPort: {{ .Deployment.Parameters.RPCPort }}
 {{- end }}
 {{- with .Deployment.Parameters.RestPort }}
             - name: http

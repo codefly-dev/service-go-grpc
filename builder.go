@@ -697,6 +697,11 @@ type dockerTemplating struct {
 	BuildCommands   []BuildCommand
 }
 
+// ImagePorts names the conventional listeners documented in the image metadata.
+func (dockerTemplating) ImagePorts() string {
+	return fmt.Sprintf("%d %d", standards.Port(standards.REST), standards.Port(standards.GRPC))
+}
+
 // Build prepares the service's Docker recipe. Uses a custom DockerTemplating
 // hook to split the Go source directory into module root + build target —
 // go-grpc services may nest their main package under cmd/server rather than at
@@ -1019,7 +1024,7 @@ func (p DeploymentParameters) RPCPort() uint32 {
 	if p.ConnectOnly {
 		return p.ConnectPort
 	}
-	return 9090
+	return uint32(standards.Port(standards.GRPC))
 }
 
 func (p DeploymentParameters) RPCPortName() string {
@@ -1045,9 +1050,9 @@ var conventionalEndpoints = map[string]bool{standards.GRPC: true, standards.REST
 
 // The ports the scaffolded handlers bind, and so the ports advertised for a
 // conventional endpoint whose handler the agent writes.
-const (
-	restContainerPort    uint32 = 8080
-	connectContainerPort uint32 = 8081
+var (
+	restContainerPort    = uint32(standards.Port(standards.REST))
+	connectContainerPort = uint32(standards.Port(standards.CONNECT))
 )
 
 // conventionalPort is the port the manifest advertises for one of the
