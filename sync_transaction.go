@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/codefly-dev/core/runners/companion"
 )
 
 type syncTarget struct {
@@ -37,7 +39,10 @@ func newSyncTransaction(actualRoot, workspacePrefix string) (*syncTransaction, e
 	if !info.IsDir() {
 		return nil, fmt.Errorf("service root %q is not a directory", root)
 	}
-	stage, err := os.MkdirTemp("", "codefly-go-grpc-sync-*")
+	// The stage is bind-mounted into the proto companion: under Codefly's home,
+	// which every developer Docker engine shares, not the system temporary
+	// folder (/var/folders on macOS), which Colima does not.
+	stage, err := companion.TempDir("codefly-go-grpc-sync-*")
 	if err != nil {
 		return nil, fmt.Errorf("create sync stage: %w", err)
 	}

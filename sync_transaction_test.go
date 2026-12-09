@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/codefly-dev/core/resources"
 	"golang.org/x/tools/imports"
 )
 
@@ -383,5 +384,21 @@ func assertTestFile(t *testing.T, path, want string) {
 	}
 	if string(body) != want {
 		t.Fatalf("%s = %q, want %q", path, body, want)
+	}
+}
+
+// The sync stage is bind-mounted into the proto companion, so it lives under
+// Codefly's home, which Docker engines share, never the system temporary
+// folder, which Colima on macOS does not.
+func TestSyncStageIsWhereADockerEngineCanMountIt(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(resources.CodeflyHomeEnv, home)
+	transaction, err := newSyncTransaction(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer transaction.Close()
+	if got, want := filepath.Dir(transaction.StageRoot()), filepath.Join(home, "tmp"); got != want {
+		t.Fatalf("sync stage %q is not under %q", transaction.StageRoot(), want)
 	}
 }
