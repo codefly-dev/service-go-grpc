@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/codefly-dev/core/resources"
 	"golang.org/x/tools/imports"
 )
 
@@ -383,5 +384,56 @@ func assertTestFile(t *testing.T, path, want string) {
 	}
 	if string(body) != want {
 		t.Fatalf("%s = %q, want %q", path, body, want)
+	}
+}
+
+// The sync stage is bind-mounted into the proto companion, so it lives under
+// Codefly's home, which Docker engines share, never the system temporary
+// folder, which Colima on macOS does not.
+func TestSyncStageIsWhereADockerEngineCanMountIt(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(resources.CodeflyHomeEnv, home)
+	transaction, err := newSyncTransaction(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := transaction.StageRoot()
+	if got, want := filepath.Dir(stage), filepath.Join(home, "tmp"); got != want {
+		t.Fatalf("sync stage %q is not under %q", stage, want)
+	}
+	// No operating system cleans up there: Close removes the stage entirely,
+	// Buf's read-only cache included.
+	cache := filepath.Join(stage, "proto", ".cache", "v3")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cache, "module.lock"), []byte("x"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{cache, filepath.Dir(cache)} {
+		if err := os.Chmod(dir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := transaction.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stage); !os.IsNotExist(err) {
+		t.Fatalf("Close left the sync stage behind: %v", err)
+	}
+}
+
+// Codefly's home given relative still yields a stage a Docker engine can
+// mount: an absolute path.
+func TestSyncStageIsAbsoluteWithARelativeCodeflyHome(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(resources.CodeflyHomeEnv, "relative-home")
+	transaction, err := newSyncTransaction(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer transaction.Close()
+	if !filepath.IsAbs(transaction.StageRoot()) {
+		t.Fatalf("sync stage %q is not absolute", transaction.StageRoot())
 	}
 }
