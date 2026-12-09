@@ -46,6 +46,10 @@ func newSyncTransaction(actualRoot, workspacePrefix string) (*syncTransaction, e
 	if err != nil {
 		return nil, fmt.Errorf("create sync stage: %w", err)
 	}
+	// A Docker engine mounts only absolute paths; Codefly's home may be given relative.
+	if stage, err = filepath.Abs(stage); err != nil {
+		return nil, fmt.Errorf("resolve sync stage: %w", err)
+	}
 	return &syncTransaction{
 		actualRoot:      root,
 		stageRoot:       stage,
@@ -62,17 +66,34 @@ func (transaction *syncTransaction) Close() error {
 	if transaction == nil || transaction.stageRoot == "" {
 		return nil
 	}
-	// os.RemoveAll tears down the whole staging tree except a directory it cannot
-	// list: Buf's private .cache, which a containerized generator running as a
-	// foreign UID can leave unreadable to this process. Such a .cache cannot be
-	// removed without running the generator as the host UID (an upstream fix), so
-	// the residual is an otherwise-empty temp dir the OS reaps — tolerate the
-	// permission error here rather than surfacing an unactionable cleanup failure.
+	// The stage lives under Codefly's home (companion.TempDir), where no
+	// operating system cleans up after us, so it must go entirely. What stops
+	// os.RemoveAll is Buf's private .cache, written read-only. The proto
+	// companion runs as the host user, so this process owns it: made
+	// writable, it goes. A tree a foreign UID wrote cannot be, and is left
+	// rather than reported as an error nobody can act on.
 	err := os.RemoveAll(transaction.stageRoot)
+	if errors.Is(err, fs.ErrPermission) {
+		makeWritable(transaction.stageRoot)
+		err = os.RemoveAll(transaction.stageRoot)
+	}
 	if errors.Is(err, fs.ErrPermission) {
 		return nil
 	}
 	return err
+}
+
+// makeWritable gives the owner write and search permission on every folder
+// under root, so the files in them can be removed. A folder is visited before
+// it is read, so making it searchable then lets the walk go on into it. Best
+// effort: what this process does not own stays as it is.
+func makeWritable(root string) {
+	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, _ error) error {
+		if entry != nil && entry.IsDir() {
+			_ = os.Chmod(path, 0o700)
+		}
+		return nil
+	})
 }
 
 func (transaction *syncTransaction) CopyInput(relative string) error {
