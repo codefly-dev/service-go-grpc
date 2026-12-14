@@ -515,17 +515,6 @@ const AlpineVersion = "3.23.7"
 // 1.2.5-r24; 3.23.6 would have fixed OpenSSL and kept the musl exposure.
 const AlpineDigest = "sha256:ff7f0c727dd796aa36787bfcd9a64bf35a6ce72a73451b3359fde849b6703d63"
 
-// runtimeImage is the container a service is built and run in under the
-// container runtime context: service-go's locked Go runtime image
-// (service-go pkg/runtime/runtime-image.json), by manifest digest. Its Go
-// is the exact release GoVersion names, so a scaffolded module builds in
-// both the runtime container and the builder stage.
-var runtimeImage = &configurations.DockerImage{
-	Name:   "ghcr.io/codefly-dev/service-go-runtime",
-	Tag:    "go1.27.5-alpine3.24",
-	Digest: "sha256:514a82757096af9c03a1f8f899e0168d39ae07eae49999254189e53614753a07",
-}
-
 func main() {
 	svc := NewService()
 

@@ -45,8 +45,8 @@ github.com/codefly-dev/core v0.20.8 h1:/5ySD7Twr0dCnccgt4kFgPW8fO3iZ9JWHaqNCFyid
 github.com/codefly-dev/core v0.20.8/go.mod h1:rQBJ+2j68EjsLzcAafaDoX9NkaQlCI71pDQ6oV6wrZQ=
 github.com/codefly-dev/gortk v0.2.0 h1:7bOlS5valYz2zil+fZctQNcPCYBcPj86abcw9N8h1hQ=
 github.com/codefly-dev/gortk v0.2.0/go.mod h1:dDWUMFgAP063OCGhTEpV7FFUj9+zTcxxO/nV80VKEwg=
-github.com/codefly-dev/service-go v0.0.80 h1:btnX3l40l03PRS6b2qCQ0K5aV9AOmKgUn7xBF7xkbbA=
-github.com/codefly-dev/service-go v0.0.80/go.mod h1:uESVZ/5iz2OWfi4KB76rweWN1LCnlbslvREPluSMdOw=
+github.com/codefly-dev/service-go v0.0.81 h1:bdKnjwLhYbbPstsrt/+VoFG0VqTB/Cdr69YodoPiAd0=
+github.com/codefly-dev/service-go v0.0.81/go.mod h1:rXh2aFJm1XFIsjRmQAA+LYzw+ydUFMNdgUqkZRD1kjA=
 github.com/containerd/errdefs v1.0.0 h1:tg5yIfIlQIrxYtu9ajqY42W3lpS19XqdxRQeEwYG8PI=
 github.com/containerd/errdefs v1.0.0/go.mod h1:+YBYIdtsnF4Iw6nWZhJcqGSg/dwvV7tyJ/kCkyJ2k+M=
 github.com/containerd/errdefs/pkg v0.3.0 h1:9IKJ06FvyNlexW690DXuQNx2KA2cUJXx151Xdx3ZPPE=

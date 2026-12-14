@@ -184,7 +184,7 @@ func (s *Runtime) CreateRunnerEnvironment(ctx context.Context) error {
 	// Resolve the runtime image: settings override takes priority, else
 	// fall back to the codefly-built default. Override rejects :latest to
 	// keep builds reproducible.
-	image := runtimeImage
+	image := goruntime.RuntimeImage
 	if override := s.GoGrpc.Settings.RuntimeImage; override != "" {
 		parsed, perr := resources.ParsePinnedImage(override)
 		if perr != nil {
@@ -659,7 +659,7 @@ func (s *Runtime) Destroy(ctx context.Context, req *runtimev1.DestroyRequest) (*
 	defer s.startMu.Unlock()
 
 	s.Wool.Trace("destroying service")
-	err := golanghelpers.DestroyGoRuntime(ctx, s.Base.Runtime.RuntimeContext, runtimeImage,
+	err := golanghelpers.DestroyGoRuntime(ctx, s.Base.Runtime.RuntimeContext, goruntime.RuntimeImage,
 		s.cacheLocation, s.Identity.WorkspacePath,
 		path.Join(s.Identity.RelativeToWorkspace, s.Settings.GoSourceDir()),
 		s.UniqueWithWorkspace())
