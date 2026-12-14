@@ -203,6 +203,8 @@ bug it prevents is possible. The existing tests do; match them.
   [the started artifact](docs/started-artifact.md).
 - **Pins move together; the version moves at release.** The `core` pin in both
   `go.mod`s and the core reusable-workflow ref in `ci.yml` move in one PR. The
+  Go source packager in `agent.codefly.yaml` and the `service-go` dependency
+  in the root `go.mod` use the same release. The
   `agent.codefly.yaml` version and the tag move only in the release PR that
   `codefly publish` opens: a version bumped by hand makes publish skip it. A
   `replace` of `core` never leaves your working tree —

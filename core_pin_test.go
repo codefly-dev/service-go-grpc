@@ -2,9 +2,12 @@ package main
 
 import (
 	"os"
+	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"golang.org/x/mod/modfile"
+	"gopkg.in/yaml.v3"
 )
 
 // corePath is the module whose pin this agent and every service it scaffolds
@@ -47,4 +50,21 @@ func TestTheCorePinIsAReleaseNotAReplace(t *testing.T) {
 				path, corePath, replacement.New.Path, replacement.New.Version)
 		}
 	}
+}
+
+func TestGoSourcePackagerMatchesRuntimeDependency(t *testing.T) {
+	content, err := infoFS.ReadFile("agent.codefly.yaml")
+	require.NoError(t, err)
+	var manifest struct {
+		Source struct {
+			Agent string
+		}
+	}
+	require.NoError(t, yaml.Unmarshal(content, &manifest))
+	version, ok := strings.CutPrefix(manifest.Source.Agent, "codefly.dev/go:")
+	require.True(t, ok, "unexpected source packager %q", manifest.Source.Agent)
+	module, err := os.ReadFile("go.mod")
+	require.NoError(t, err)
+	const path = "github.com/codefly-dev/service-go"
+	require.Equal(t, path+" v"+version, dependencyLine(module, path))
 }
