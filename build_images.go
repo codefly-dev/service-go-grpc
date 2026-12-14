@@ -13,7 +13,7 @@ import (
 func buildImageInputs() []*builderv1.BuildImageInput {
 	return []*builderv1.BuildImageInput{
 		{Role: "frontend", Reference: "docker.io/docker/dockerfile:1@sha256:ecfaec9ed6d810b56388c508f4121597bfbba70d41a6dfeee4d8cad5f295fc32", Variant: "dockerfile-v1"},
-		{Role: "builder", Reference: "docker.io/library/golang:" + GoVersion + "-alpine3.23@sha256:146e3b9c7c1e2ec3d3f5348c8a686151a75e1976e50efac9fc022ebe446a9a82", Variant: "go" + GoVersion + "-alpine3.23"},
+		{Role: "builder", Reference: "docker.io/library/golang:" + GoVersion + "-alpine3.24@sha256:73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868", Variant: "go" + GoVersion + "-alpine3.24"},
 		{Role: "runtime", Reference: "docker.io/library/alpine:" + AlpineVersion + "@" + AlpineDigest, Variant: "alpine3.23-musl"},
 	}
 }
