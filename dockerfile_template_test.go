@@ -20,7 +20,7 @@ func TestDockerfileTemplateUsesPinnedMinimalImages(t *testing.T) {
 	}
 	source, err := templates.ApplyTemplate(string(template), dockerTemplating{})
 	require.NoError(t, err)
-	require.Contains(t, source, "FROM docker.io/library/golang:"+GoVersion+"-alpine3.23@sha256:")
+	require.Contains(t, source, "FROM docker.io/library/golang:"+GoVersion+"-alpine3.24@sha256:")
 	require.Contains(t, source, "FROM docker.io/library/alpine:"+AlpineVersion+"@"+AlpineDigest)
 
 	runtimeStart := strings.Index(source, "# Final stage")

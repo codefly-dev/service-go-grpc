@@ -500,7 +500,7 @@ func NewService() *Service {
 }
 
 // GoVersion is the exact Go patch release used for container builds.
-const GoVersion = "1.27.4"
+const GoVersion = "1.27.5"
 
 // AlpineVersion is the exact runtime Alpine patch release used for container builds.
 const AlpineVersion = "3.23.7"
@@ -522,8 +522,8 @@ const AlpineDigest = "sha256:ff7f0c727dd796aa36787bfcd9a64bf35a6ce72a73451b3359f
 // both the runtime container and the builder stage.
 var runtimeImage = &configurations.DockerImage{
 	Name:   "ghcr.io/codefly-dev/service-go-runtime",
-	Tag:    "go1.27.4-alpine3.23",
-	Digest: "sha256:a85e65e3934b6336e23eef5c42a7423c0f3ec0193cdeaad5291b40c6b89f9ff0",
+	Tag:    "go1.27.5-alpine3.24",
+	Digest: "sha256:514a82757096af9c03a1f8f899e0168d39ae07eae49999254189e53614753a07",
 }
 
 func main() {
