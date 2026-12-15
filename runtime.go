@@ -17,6 +17,7 @@ import (
 	"github.com/codefly-dev/core/llmout"
 	"github.com/codefly-dev/core/resources"
 	runners "github.com/codefly-dev/core/runners/base"
+	"github.com/codefly-dev/core/runners/dockerrun"
 	golanghelpers "github.com/codefly-dev/core/runners/golang"
 	"github.com/codefly-dev/core/shared"
 	"github.com/codefly-dev/core/wool"
@@ -51,6 +52,22 @@ type Runtime struct {
 
 	cacheLocation string
 	runner        runners.Proc
+	// builtImage is the image a container run starts this service from
+	// (runtime-init-image/v1): the one the manifest names (`runtime-image`), else
+	// the one the run built from this service's own recipe and handed to Init.
+	// When it is set, Start runs that image — the artifact a deployment would
+	// run — instead of compiling the source, and builtContainer is its
+	// container while one is serving. builtImageLocal is set for the run's own
+	// build, which is in the engine already and is never pulled.
+	builtImage      *resources.DockerImage
+	builtImageLocal bool
+	builtContainer  *dockerrun.DockerEnvironment
+
+	// toolchainMu serializes ensureToolchain: Init, Test, Lint and Build each
+	// run on their own gRPC goroutine. toolchainReady is cleared by Init, which
+	// re-initializes the environment as it always has.
+	toolchainMu    sync.Mutex
+	toolchainReady bool
 	// runnerCancel cancels the context the current runner's supervise
 	// goroutine waits on. We cancel it BEFORE any intentional stop (a
 	// hot-reload rebuild-replace or an explicit Stop) so the goroutine can
@@ -203,13 +220,22 @@ func (s *Runtime) CreateRunnerEnvironment(ctx context.Context) error {
 		Settings:       &s.Settings.GoAgentSettings,
 	}
 
-	env, err := golanghelpers.CreateRunner(ctx, s.Base.Runtime.RuntimeContext, cfg)
+	// A service started from its built image does not compile in this
+	// environment: it only serves Test, Lint, Build and the tooling commands.
+	// So it takes the backend a host-based run would, and binds no port — the
+	// image's container owns them.
+	toolchain := s.Base.Runtime.RuntimeContext
+	if s.builtImage != nil {
+		toolchain = golanghelpers.SetGoRuntimeContext(resources.NewRuntimeContextFree())
+	}
+
+	env, err := golanghelpers.CreateRunner(ctx, toolchain, cfg)
 	if err != nil {
 		return err
 	}
 
 	// Bind endpoint ports for container runtime (agent-specific).
-	if s.Base.Runtime.IsContainerRuntime() {
+	if s.Base.Runtime.IsContainerRuntime() && s.builtImage == nil {
 		for _, endpoint := range s.Endpoints {
 			instance, err := resources.FindNetworkInstanceInNetworkMappings(ctx, s.NetworkMappings, endpoint, resources.NewContainerNetworkAccess())
 			if err != nil {
@@ -241,6 +267,21 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtim
 	err := s.SetRuntimeContext(ctx, req.RuntimeContext)
 	if err != nil {
 		return s.Base.Runtime.InitErrorf(err, "cannot set runtime context")
+	}
+
+	// The image this run starts the service from. The manifest's choice wins
+	// over the one the run built, and is validated whatever the context: a
+	// valid supplied image must not hide a manifest pinned to `latest`, nor a
+	// native run a manifest the next container run would refuse. Only a
+	// container run starts an image.
+	image, fromManifest, err := dockerrun.SelectRuntimeImage(s.GoGrpc.Settings.ServiceImage, req.GetRuntimeImage())
+	if err != nil {
+		return s.Base.Runtime.InitErrorf(err, "cannot select the image to run")
+	}
+	s.builtImage, s.builtImageLocal = nil, false
+	if image != nil && s.Base.Runtime.IsContainerRuntime() {
+		s.builtImage, s.builtImageLocal = image, !fromManifest
+		s.Wool.Forwardf("this run starts the image %s", s.builtImage.FullName())
 	}
 
 	s.Wool.Forwardf("starting execution environment in %s mode", s.Base.Runtime.RuntimeContext.Kind)
@@ -291,7 +332,9 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtim
 	endpointAccesses := s.EnvironmentVariables.Endpoints()
 	s.Wool.Trace("environment variables", wool.Field("endpoint", resources.MakeManyEndpointAccessSummary(endpointAccesses)))
 
-	if s.Settings.HotReload {
+	// A built image does not change when the source does, so there is nothing
+	// for a watcher to rebuild.
+	if s.Settings.HotReload && s.builtImage == nil {
 		s.Wool.Trace("starting hot reload")
 		// Add proto and swagger
 		dependencies := newRequirements()
@@ -313,18 +356,17 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtim
 		s.Watcher.Resume()
 	}
 
-	if s.RunnerEnvironment == nil {
-		s.Wool.Trace("creating runner")
-		err = s.CreateRunnerEnvironment(ctx)
-		if err != nil {
-			return s.Base.Runtime.InitErrorf(err, "cannot create runner environment")
+	// A service started from its image compiles nothing, so no toolchain is
+	// prepared for it here: preparing one meant a host with no usable Go
+	// toolchain failed a run that needed none. Test, Lint and Build prepare it
+	// when they are asked for (ensureToolchain).
+	if s.builtImage == nil {
+		s.toolchainMu.Lock()
+		s.toolchainReady = false
+		s.toolchainMu.Unlock()
+		if err = s.ensureToolchain(ctx); err != nil {
+			return s.Base.Runtime.InitErrorf(err, "cannot prepare the go runner")
 		}
-	}
-
-	err = s.RunnerEnvironment.Init(ctx)
-	if err != nil {
-		s.Wool.Error("cannot init the go runner", wool.ErrField(err))
-		return s.Base.Runtime.InitError(err)
 	}
 
 	s.Wool.Trace("runner init done")
@@ -332,6 +374,53 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtim
 	s.Wool.Info("successful init of runner")
 
 	return s.Base.Runtime.InitResponse()
+}
+
+// ensureToolchain creates and initializes the runner environment when the
+// runtime holds none. Init does it for a run that compiles the source; a run
+// that starts the built image leaves it to the first Test, Lint or Build.
+func (s *Runtime) ensureToolchain(ctx context.Context) error {
+	s.toolchainMu.Lock()
+	defer s.toolchainMu.Unlock()
+	if s.toolchainReady {
+		return nil
+	}
+	if s.RunnerEnvironment == nil {
+		s.Wool.Trace("creating runner")
+		if err := s.CreateRunnerEnvironment(ctx); err != nil {
+			return s.Wool.Wrapf(err, "cannot create runner environment")
+		}
+	}
+	if err := s.RunnerEnvironment.Init(ctx); err != nil {
+		s.Wool.Error("cannot init the go runner", wool.ErrField(err))
+		return err
+	}
+	s.toolchainReady = true
+	return nil
+}
+
+// Test, Lint and Build are the generic Go implementations, reached through
+// ensureToolchain: on a run that started the built image they are the first
+// thing to need a toolchain.
+func (s *Runtime) Test(ctx context.Context, req *runtimev1.TestRequest) (*runtimev1.TestResponse, error) {
+	if err := s.ensureToolchain(s.Wool.Inject(ctx)); err != nil {
+		return nil, err
+	}
+	return s.Runtime.Test(ctx, req)
+}
+
+func (s *Runtime) Lint(ctx context.Context, req *runtimev1.LintRequest) (*runtimev1.LintResponse, error) {
+	if err := s.ensureToolchain(s.Wool.Inject(ctx)); err != nil {
+		return nil, err
+	}
+	return s.Runtime.Lint(ctx, req)
+}
+
+func (s *Runtime) Build(ctx context.Context, req *runtimev1.BuildRequest) (*runtimev1.BuildResponse, error) {
+	if err := s.ensureToolchain(s.Wool.Inject(ctx)); err != nil {
+		return nil, err
+	}
+	return s.Runtime.Build(ctx, req)
 }
 
 // nextGeneration opens a new start attempt and returns its generation.
@@ -416,7 +505,9 @@ func (s *Runtime) reportRunnerExit(gen uint64, err error) {
 // superviseRunner watches the binary of generation gen. Any exit it did not
 // ask for revokes readiness — including a status-0 exit, which for a service
 // that is supposed to keep listening is just as fatal as a crash.
-func (s *Runtime) superviseRunner(runningContext context.Context, gen uint64, proc runners.Proc) {
+func (s *Runtime) superviseRunner(runningContext context.Context, gen uint64, proc interface {
+	Wait(ctx context.Context) error
+}) {
 	err := proc.Wait(runningContext)
 	if runningContext.Err() != nil {
 		// We cancelled runningContext (Stop or a hot-reload rebuild-replace)
@@ -472,6 +563,117 @@ func compileDiagnostics(output string) string {
 	return compressed
 }
 
+// serving reports whether this runtime holds something it started: the compiled
+// binary, or the container of the built image.
+func (s *Runtime) serving() bool {
+	return s.runner != nil || s.builtContainer != nil
+}
+
+// stopServing stops what this runtime started. The caller holds startMu.
+//
+// The supervise goroutine's context is cancelled FIRST so it recognises an
+// intentional stop (a hot-reload rebuild, an explicit Stop) and does not fire
+// "exited unexpectedly" / MarkRunnerExited, which would tear the tree down. The
+// handle is kept when the stop fails: a later Stop is the only way left to
+// reach that process.
+func (s *Runtime) stopServing(ctx context.Context) error {
+	if s.runnerCancel != nil {
+		s.runnerCancel()
+		s.runnerCancel = nil
+	}
+	if s.runner != nil {
+		if err := s.runner.Stop(ctx); err != nil {
+			return err
+		}
+		s.runner = nil
+	}
+	if s.builtContainer != nil {
+		if err := s.builtContainer.Shutdown(ctx); err != nil {
+			return err
+		}
+		s.builtContainer = nil
+	}
+	return nil
+}
+
+// startEnvironment completes the service's environment with what only Start
+// carries and returns the full set the process is handed.
+func (s *Runtime) startEnvironment(ctx context.Context, req *runtimev1.StartRequest) ([]*resources.EnvironmentVariable, error) {
+	// Add DependenciesNetworkMappings
+	err := s.EnvironmentVariables.AddEndpoints(ctx, req.DependenciesNetworkMappings, resources.NetworkAccessFromRuntimeContext(s.Base.Runtime.RuntimeContext))
+	if err != nil {
+		return nil, err
+	}
+
+	// Add Fixture
+	s.Wool.Debug("setting fixture", wool.Field("fixture", req.Fixture))
+	s.EnvironmentVariables.SetFixture(req.Fixture)
+
+	// Add per-service runtime overrides (--set <service>:KEY=VAL)
+	s.EnvironmentVariables.AddOverrides(req.GetOverrides())
+
+	envs, err := s.EnvironmentVariables.All()
+	if err != nil {
+		return nil, s.Wool.Wrapf(err, "getting environment variables")
+	}
+	return envs, nil
+}
+
+// startBuiltImage runs the image the run built from this service's recipe: the
+// same artifact a deployment runs, with the environment a native start hands
+// the binary and the ports Codefly allocated. Nothing is compiled and no source
+// is mounted, so what serves is the image and only the image.
+//
+// The caller holds startMu and has opened generation gen.
+func (s *Runtime) startBuiltImage(ctx context.Context, req *runtimev1.StartRequest, gen uint64) (*runtimev1.StartResponse, error) {
+	startEnvs, err := s.startEnvironment(ctx, req)
+	if err != nil {
+		return s.Base.Runtime.StartError(err)
+	}
+
+	// Named and labelled as this service's image container, and for the run's
+	// own build, local-only: an image missing from the engine fails the start
+	// instead of being fetched from a registry.
+	container, err := dockerrun.NewServiceImageEnvironment(ctx, s.builtImage, s.UniqueWithWorkspace(), s.Identity, s.builtImageLocal)
+	if err != nil {
+		return s.Base.Runtime.StartErrorf(err, "cannot run the built image %s", s.builtImage.FullName())
+	}
+	container.WithOutput(s.Logger)
+	container.WithEnvironmentVariables(ctx, startEnvs...)
+	for _, endpoint := range s.Endpoints {
+		instance, err := resources.FindNetworkInstanceInNetworkMappings(ctx, s.NetworkMappings, endpoint, resources.NewContainerNetworkAccess())
+		if err != nil {
+			return s.Base.Runtime.StartErrorf(err, "cannot find %s network instance for endpoint %q", endpoint.Api, endpoint.Name)
+		}
+		container.WithPort(ctx, uint16(instance.Port))
+	}
+
+	// The handle is kept from here on, whatever Init answers: it may have
+	// created the container before failing, and Stop is what removes it. A
+	// container Init found and was refused is not held by the handle, so that
+	// cleanup cannot touch another owner's.
+	s.builtContainer = container
+	// Init creates and starts the container, and refuses one whose process is
+	// already gone, so an image that cannot boot fails this start.
+	if err := container.Init(ctx); err != nil {
+		return s.Base.Runtime.StartErrorf(err, "starting the built image %s", s.builtImage.FullName())
+	}
+
+	// Same order as a native start: STARTED is committed before supervision is
+	// armed, so an immediate exit lands after it and wins.
+	resp, err := s.commitStarted()
+	if err != nil {
+		return resp, err
+	}
+	runningContext, runnerCancel := context.WithCancel(s.Wool.Inject(context.Background()))
+	s.runnerCancel = runnerCancel
+	go s.superviseRunner(runningContext, gen, container)
+
+	s.Wool.Forwardf("service started and running from its built image")
+
+	return resp, nil
+}
+
 func (s *Runtime) Start(ctx context.Context, req *runtimev1.StartRequest) (*runtimev1.StartResponse, error) {
 	defer s.Wool.Catch()
 	ctx = s.Wool.Inject(ctx)
@@ -484,8 +686,6 @@ func (s *Runtime) Start(ctx context.Context, req *runtimev1.StartRequest) (*runt
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
 
-	s.Wool.Forwardf("building go binary...")
-
 	// Everything from here belongs to a new generation; whatever the previous
 	// one does from now on cannot speak for this service.
 	gen := s.nextGeneration()
@@ -494,19 +694,18 @@ func (s *Runtime) Start(ctx context.Context, req *runtimev1.StartRequest) (*runt
 	// context FIRST so it recognises this as an intentional stop (hot-reload
 	// rebuild) and does not fire "exited unexpectedly" / MarkRunnerExited,
 	// which would tear the tree down and abort the rebuild.
-	if s.runner != nil {
-		if s.runnerCancel != nil {
-			s.runnerCancel()
-			s.runnerCancel = nil
-		}
-		// Keep the handle if the stop failed: a later Stop is the only way
-		// left to reach that process.
-		if err := s.runner.Stop(ctx); err != nil {
+	if s.serving() {
+		if err := s.stopServing(ctx); err != nil {
 			return s.Base.Runtime.StartError(err)
 		}
-		s.runner = nil
 		s.revokeReadiness("rebuilding: the previous binary has been stopped")
 	}
+
+	if s.builtImage != nil {
+		return s.startBuiltImage(ctx, req, gen)
+	}
+
+	s.Wool.Forwardf("building go binary...")
 
 	buildStarted := time.Now()
 	buildOutput, err := s.buildBinary(ctx)
@@ -541,28 +740,15 @@ func (s *Runtime) Start(ctx context.Context, req *runtimev1.StartRequest) (*runt
 		}
 	}()
 
-	// Add DependenciesNetworkMappings
-	err = s.EnvironmentVariables.AddEndpoints(ctx, req.DependenciesNetworkMappings, resources.NetworkAccessFromRuntimeContext(s.Base.Runtime.RuntimeContext))
+	startEnvs, err := s.startEnvironment(ctx, req)
 	if err != nil {
 		return s.Base.Runtime.StartError(err)
 	}
-
-	// Add Fixture
-	s.Wool.Debug("setting fixture", wool.Field("fixture", req.Fixture))
-	s.EnvironmentVariables.SetFixture(req.Fixture)
-
-	// Add per-service runtime overrides (--set <service>:KEY=VAL)
-	s.EnvironmentVariables.AddOverrides(req.GetOverrides())
 
 	// Now we run
 	proc, err := s.RunnerEnvironment.Runner()
 	if err != nil {
 		return s.Base.Runtime.StartErrorf(err, "getting runner")
-	}
-
-	startEnvs, err := s.EnvironmentVariables.All()
-	if err != nil {
-		return s.Base.Runtime.StartErrorf(err, "getting environment variables")
 	}
 	proc.WithEnvironmentVariables(ctx, startEnvs...)
 	proc.WithOutput(s.Logger)
@@ -597,10 +783,10 @@ func (s *Runtime) Start(ctx context.Context, req *runtimev1.StartRequest) (*runt
 	return resp, nil
 }
 
-// Build, Test, Lint, Information are INHERITED from *goruntime.Runtime.
-// The generic implementations shell out to go build / go test -json -cover
-// / go vet with the same RunnerEnvironment and SourceLocation this layer
-// sets up.
+// Information is INHERITED from *goruntime.Runtime. Build, Test and Lint
+// delegate to it once a toolchain exists (ensureToolchain): the generic
+// implementations shell out to go build / go test -json -cover / go vet with
+// the RunnerEnvironment and SourceLocation this layer sets up.
 
 func (s *Runtime) Stop(ctx context.Context, req *runtimev1.StopRequest) (*runtimev1.StopResponse, error) {
 	defer s.Wool.Catch()
@@ -621,16 +807,9 @@ func (s *Runtime) Stop(ctx context.Context, req *runtimev1.StopRequest) (*runtim
 		_ = s.testProc.Stop(ctx)
 		s.testProc = nil
 	}
-	if s.runner != nil {
+	if s.serving() {
 		s.Wool.Trace("stopping runner")
-		// Signal the supervise goroutine that this exit is intentional before
-		// we kill the process, so it doesn't misreport a clean stop as a crash.
-		if s.runnerCancel != nil {
-			s.runnerCancel()
-			s.runnerCancel = nil
-		}
-		err := s.runner.Stop(ctx)
-		if err != nil {
+		if err := s.stopServing(ctx); err != nil {
 			return s.Base.Runtime.StopError(err)
 		}
 		s.revokeReadiness("stopped: no binary is serving")
@@ -659,6 +838,14 @@ func (s *Runtime) Destroy(ctx context.Context, req *runtimev1.DestroyRequest) (*
 	defer s.startMu.Unlock()
 
 	s.Wool.Trace("destroying service")
+	// Stop removes the container of a built image this process started. One a
+	// previous process left behind is acquired by its name, and only when it
+	// is bound to this service.
+	if s.Base.Runtime.IsContainerRuntime() {
+		if err := dockerrun.ShutdownServiceImageContainer(ctx, s.UniqueWithWorkspace(), s.Identity); err != nil {
+			return s.Base.Runtime.DestroyError(err)
+		}
+	}
 	err := golanghelpers.DestroyGoRuntime(ctx, s.Base.Runtime.RuntimeContext, goruntime.RuntimeImage,
 		s.cacheLocation, s.Identity.WorkspacePath,
 		path.Join(s.Identity.RelativeToWorkspace, s.Settings.GoSourceDir()),

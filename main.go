@@ -99,6 +99,12 @@ type Settings struct {
 	// services.Base.DockerImage(req).
 	RuntimeImage string `yaml:"docker-image"`
 
+	// ServiceImage names the image a container run starts this service from,
+	// instead of the one the run builds from the recipe. A name with an
+	// explicit tag or a sha256 digest; `latest`, in any form, is refused. It is
+	// not `docker-image`, which names the toolchain image.
+	ServiceImage string `yaml:"runtime-image,omitempty"`
+
 	// ServiceAccount binds the workload's pods to a named Kubernetes
 	// ServiceAccount instead of the namespace default. Empty (the default)
 	// leaves pods on the default SA. See ServiceAccountSpec.
@@ -485,6 +491,10 @@ func (s *Service) GetAgentInformation(ctx context.Context, _ *agentv1.AgentInfor
 		// it for an agent built on it, because an agent that claims it and
 		// reports nothing is the false promise a consumer then trusts.
 		contract.RuntimeStartedArtifact,
+		// Init takes the image the run built from this agent's recipe and Start
+		// runs it (startBuiltImage). Advertising this is what makes a container
+		// run build that image at all, so it is claimed only because it is used.
+		contract.RuntimeInitImage,
 	)
 	return advertisement, nil
 }

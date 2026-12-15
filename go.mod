@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	buf.build/go/protovalidate v1.4.1
 	github.com/bufbuild/protocompile v0.14.1
-	github.com/codefly-dev/core v0.20.8
+	github.com/codefly-dev/core v0.20.9
 	github.com/codefly-dev/service-go v0.0.81
 	github.com/distribution/reference v0.6.0
 	github.com/stretchr/testify v1.12.1

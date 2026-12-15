@@ -147,8 +147,20 @@ metadata; the packaging CI artifacts also include a CycloneDX inventory from the
 release's Syft tool. These fixture artifacts prove recipe compatibility, not a
 scan of a consumer service's production image.
 
-The container a service is built and run in under the container runtime context is
-a separate, separately pinned image; moving the runtime base does not move it.
+## Running from the built image
+
+Under the container runtime context, `codefly run` builds this recipe, loads the
+image locally and starts the service from it, so what runs is what a deployment
+would run. Select it for a run, or name it in a run profile:
+
+```sh
+codefly run service --runtime-context-for orders=container
+```
+
+There is no hot reload: a source change reaches the service on the next run,
+which rebuilds the image only when its inputs changed. Tests, lint and tooling
+keep using a Go toolchain, in a separate, separately pinned image when the host
+has none; moving the runtime base does not move it.
 
 ## Kubernetes health probes
 
