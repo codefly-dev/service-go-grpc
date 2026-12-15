@@ -361,7 +361,7 @@ func requireServedByBuiltImage(t *testing.T, runtime *Runtime, image string) {
 		require.NoError(t, err, "%s", output)
 		return strings.TrimSpace(string(output))
 	}
-	want, err := resources.ParseBuiltImage(image)
+	want, err := resources.ParseRuntimeImage(image)
 	require.NoError(t, err)
 	require.Equal(t, want.FullName(), inspect("{{.Config.Image}}"))
 	require.Equal(t, "[]", inspect("{{.Mounts}}"), "a built image serves from its own files; no source is mounted")

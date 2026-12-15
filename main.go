@@ -99,6 +99,12 @@ type Settings struct {
 	// services.Base.DockerImage(req).
 	RuntimeImage string `yaml:"docker-image"`
 
+	// ServiceImage names the image a container run starts this service from,
+	// instead of the one the run builds from the recipe. A name with an
+	// explicit tag or a sha256 digest; `latest`, in any form, is refused. It is
+	// not `docker-image`, which names the toolchain image.
+	ServiceImage string `yaml:"runtime-image,omitempty"`
+
 	// ServiceAccount binds the workload's pods to a named Kubernetes
 	// ServiceAccount instead of the namespace default. Empty (the default)
 	// leaves pods on the default SA. See ServiceAccountSpec.

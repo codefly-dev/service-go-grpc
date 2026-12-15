@@ -48,6 +48,31 @@ keeps the context it had, so one run mixes native services with built images.
   use the backend a host-based run would: the host toolchain, else Nix, else the
   toolchain container.
 
+## Which image
+
+The service's manifest can name the image itself, and then the CLI builds none:
+
+```yaml
+spec:
+  runtime-image: registry.example.com/team/service:1.4.2   # or name@sha256:…
+```
+
+That choice wins over the image the run built, and it is validated on every
+run: a malformed reference, a name with neither tag nor digest, `latest` in any
+form and a digest that is not sha256 are refused at `Init`, even when the run
+supplied a valid image. It is pulled when the engine does not have it.
+
+The image the run built is never pulled. It is named by digest and must already
+be in the engine; if it was pruned in between, the start fails and says to run
+again.
+
+## The container
+
+It is named `codefly-image.<service's codefly name>` and labelled with its
+`module/service`. A container already under that name that belongs to another
+service, or to another run's recovery scope, is refused, and neither the failed
+start nor `Stop` nor `Destroy` removes it.
+
 ## What it replaces
 
 Before this, the `container` context mounted the checkout into the pinned Go

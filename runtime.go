@@ -52,12 +52,16 @@ type Runtime struct {
 
 	cacheLocation string
 	runner        runners.Proc
-	// builtImage is the image the run built from this service's own recipe and
-	// handed to Init (runtime-init-image/v1). When it is set, Start runs that
-	// image — the artifact a deployment would run — instead of compiling the
-	// source, and builtContainer is its container while one is serving.
-	builtImage     *resources.DockerImage
-	builtContainer *dockerrun.DockerEnvironment
+	// builtImage is the image a container run starts this service from
+	// (runtime-init-image/v1): the one the manifest names (`runtime-image`), else
+	// the one the run built from this service's own recipe and handed to Init.
+	// When it is set, Start runs that image — the artifact a deployment would
+	// run — instead of compiling the source, and builtContainer is its
+	// container while one is serving. builtImageLocal is set for the run's own
+	// build, which is in the engine already and is never pulled.
+	builtImage      *resources.DockerImage
+	builtImageLocal bool
+	builtContainer  *dockerrun.DockerEnvironment
 	// runnerCancel cancels the context the current runner's supervise
 	// goroutine waits on. We cancel it BEFORE any intentional stop (a
 	// hot-reload rebuild-replace or an explicit Stop) so the goroutine can
@@ -259,16 +263,19 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtim
 		return s.Base.Runtime.InitErrorf(err, "cannot set runtime context")
 	}
 
-	// The run built this service's image and handed it over: that image is what
-	// Start runs. Only a container run can start one, and a reference that is
-	// not the content the run built is refused rather than pulled.
-	s.builtImage = nil
-	if image := req.GetRuntimeImage(); image != "" && s.Base.Runtime.IsContainerRuntime() {
-		s.builtImage, err = resources.ParseBuiltImage(image)
-		if err != nil {
-			return s.Base.Runtime.InitErrorf(err, "cannot run the built image")
-		}
-		s.Wool.Forwardf("this run starts the built image %s", s.builtImage.FullName())
+	// The image this run starts the service from. The manifest's choice wins
+	// over the one the run built, and is validated whatever the context: a
+	// valid supplied image must not hide a manifest pinned to `latest`, nor a
+	// native run a manifest the next container run would refuse. Only a
+	// container run starts an image.
+	image, fromManifest, err := resources.SelectRuntimeImage(s.GoGrpc.Settings.ServiceImage, req.GetRuntimeImage())
+	if err != nil {
+		return s.Base.Runtime.InitErrorf(err, "cannot select the image to run")
+	}
+	s.builtImage, s.builtImageLocal = nil, false
+	if image != nil && s.Base.Runtime.IsContainerRuntime() {
+		s.builtImage, s.builtImageLocal = image, !fromManifest
+		s.Wool.Forwardf("this run starts the image %s", s.builtImage.FullName())
 	}
 
 	s.Wool.Forwardf("starting execution environment in %s mode", s.Base.Runtime.RuntimeContext.Kind)
@@ -572,7 +579,10 @@ func (s *Runtime) startBuiltImage(ctx context.Context, req *runtimev1.StartReque
 		return s.Base.Runtime.StartError(err)
 	}
 
-	container, err := dockerrun.NewDockerHeadlessEnvironment(ctx, s.builtImage, s.UniqueWithWorkspace())
+	// Named and labelled as this service's image container, and for the run's
+	// own build, local-only: an image missing from the engine fails the start
+	// instead of being fetched from a registry.
+	container, err := dockerrun.NewServiceImageEnvironment(ctx, s.builtImage, s.UniqueWithWorkspace(), s.Identity, s.builtImageLocal)
 	if err != nil {
 		return s.Base.Runtime.StartErrorf(err, "cannot run the built image %s", s.builtImage.FullName())
 	}
@@ -587,7 +597,9 @@ func (s *Runtime) startBuiltImage(ctx context.Context, req *runtimev1.StartReque
 	}
 
 	// The handle is kept from here on, whatever Init answers: it may have
-	// created the container before failing, and Stop is what removes it.
+	// created the container before failing, and Stop is what removes it. A
+	// container Init found and was refused is not held by the handle, so that
+	// cleanup cannot touch another owner's.
 	s.builtContainer = container
 	// Init creates and starts the container, and refuses one whose process is
 	// already gone, so an image that cannot boot fails this start.
@@ -775,9 +787,10 @@ func (s *Runtime) Destroy(ctx context.Context, req *runtimev1.DestroyRequest) (*
 
 	s.Wool.Trace("destroying service")
 	// Stop removes the container of a built image this process started. One a
-	// previous process left behind is acquired by its Codefly name.
+	// previous process left behind is acquired by its name, and only when it
+	// is bound to this service.
 	if s.Base.Runtime.IsContainerRuntime() {
-		if err := dockerrun.ShutdownNamedContainer(ctx, s.UniqueWithWorkspace()); err != nil {
+		if err := dockerrun.ShutdownServiceImageContainer(ctx, s.UniqueWithWorkspace(), s.Identity); err != nil {
 			return s.Base.Runtime.DestroyError(err)
 		}
 	}
