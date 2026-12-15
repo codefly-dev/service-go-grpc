@@ -485,6 +485,10 @@ func (s *Service) GetAgentInformation(ctx context.Context, _ *agentv1.AgentInfor
 		// it for an agent built on it, because an agent that claims it and
 		// reports nothing is the false promise a consumer then trusts.
 		contract.RuntimeStartedArtifact,
+		// Init takes the image the run built from this agent's recipe and Start
+		// runs it (startBuiltImage). Advertising this is what makes a container
+		// run build that image at all, so it is claimed only because it is used.
+		contract.RuntimeInitImage,
 	)
 	return advertisement, nil
 }

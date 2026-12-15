@@ -201,6 +201,10 @@ bug it prevents is possible. The existing tests do; match them.
   built before `StartResponse`, which consumes it: every start reports, a failed
   one reports nothing, and the path is the runner's answer, never derived here —
   [the started artifact](docs/started-artifact.md).
+- **A container run starts the image the run built.** The CLI builds this
+  agent's recipe and hands the image to `Init`; `Start` runs it with no source
+  mounted, and the toolchain only serves `Test`, `Lint` and tooling —
+  [running from the built image](docs/built-image-run.md).
 - **Pins move together; the version moves at release.** The `core` pin in both
   `go.mod`s and the core reusable-workflow ref in `ci.yml` move in one PR. The
   Go source packager in `agent.codefly.yaml` and the `service-go` dependency

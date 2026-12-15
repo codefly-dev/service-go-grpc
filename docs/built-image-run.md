@@ -1,0 +1,52 @@
+# Running a service from its built image
+
+`codefly run` can start a go-grpc service from the image its own recipe builds —
+the artifact a deployment runs — instead of compiling the checkout.
+
+## Selecting it
+
+Run the service in the `container` runtime context. Per service, in
+`preferences.codefly.yaml` at the workspace root (not committed):
+
+```yaml
+runtime:
+  by-service:
+    orders: container      # this service runs from its image
+  by-agent:
+    go-grpc: container     # or every go-grpc service does
+```
+
+`--runtime-context container` selects it for the whole run. Every other service
+keeps the context it had, so one run mixes native services with built images.
+
+## What happens
+
+1. The CLI asks this agent's Builder for the recipe, builds it with the buildx
+   path a deployment uses, and loads the image into the local engine. The image
+   is named by a hash of its inputs, so an unchanged service is not rebuilt.
+2. The CLI hands the image to `Runtime.Init` as `InitRequest.runtime_image`, a
+   digest reference (`runtime-init-image/v1`, which this agent advertises).
+3. `Start` runs that image (`startBuiltImage`) with the environment a native
+   start hands the binary and the ports Codefly allocated. No source is mounted.
+4. The container is the service: its exit revokes `STARTED`, and `Stop` removes it.
+
+## What differs from a native run
+
+- Nothing is compiled by the agent and there is no hot reload: a source change
+  reaches the service on the next run, which rebuilds the image.
+- No started artifact is reported. The run identifies the image by its digest.
+- `Test`, `Lint`, `Build` and the tooling commands do not run in the image. They
+  use the backend a host-based run would: the host toolchain, else Nix, else the
+  toolchain container.
+
+## What it replaces
+
+Before this, the `container` context mounted the checkout into the pinned Go
+toolchain image and ran `go build` there. A run that is handed no image still
+does, which is the case with a CLI that predates the handoff. The `docker-image`
+setting is not involved either way: it names the toolchain image, never the
+service's.
+
+The engine has to expose a repository digest for an image it built (Docker's
+containerd image store does). Where it cannot, the CLI refuses the handoff
+before `Init` and names the reason.

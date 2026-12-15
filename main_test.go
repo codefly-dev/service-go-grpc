@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -107,13 +108,13 @@ func cleanupRuntime(t *testing.T, runtime *Runtime) {
 func TestCreateToRunNative(t *testing.T) {
 	t.Parallel()
 	if languages.HasGoRuntime(nil) {
-		testCreateToRun(t, resources.NewRuntimeContextNative(), false)
+		testCreateToRun(t, resources.NewRuntimeContextNative(), false, false)
 	}
 }
 
 func TestCreateToRunDocker(t *testing.T) {
 	t.Parallel()
-	testCreateToRun(t, resources.NewRuntimeContextContainer(), false)
+	testCreateToRun(t, resources.NewRuntimeContextContainer(), false, false)
 }
 
 func TestCreateToRunWithConnectNative(t *testing.T) {
@@ -122,11 +123,72 @@ func TestCreateToRunWithConnectNative(t *testing.T) {
 	// reference standards.CONNECT directly), so the scaffolded service
 	// resolves it — the old t.Skip is no longer warranted.
 	if languages.HasGoRuntime(nil) {
-		testCreateToRun(t, resources.NewRuntimeContextNative(), true)
+		testCreateToRun(t, resources.NewRuntimeContextNative(), true, false)
 	}
 }
 
-func testCreateToRun(t *testing.T, runtimeContext *basev1.RuntimeContext, withConnect bool) {
+// TestCreateToRunBuiltImage holds the run that starts a service from its own
+// image. The run builds the recipe and hands the image to Init; the agent must
+// then serve from that image and nothing else. Without this, a container run
+// that was handed an image could keep compiling the mounted source in the
+// toolchain container and still answer every probe, so the difference would
+// only show once the image and the checkout disagreed.
+//
+// It builds a real image, so it shares TestPackagingImage's opt-in.
+func TestCreateToRunBuiltImage(t *testing.T) {
+	if os.Getenv("CODEFLY_PACKAGING_IMAGE_TEST") != "1" {
+		t.Skip("set CODEFLY_PACKAGING_IMAGE_TEST=1 for a real Docker build")
+	}
+	t.Parallel()
+	testCreateToRun(t, resources.NewRuntimeContextContainer(), false, true)
+}
+
+// buildServiceImage builds the recipe the Builder emits for the scaffolded
+// service, as the CLI does for a local run, and returns the reference the CLI
+// would hand to Init: the repository and the digest of what the engine loaded.
+func buildServiceImage(t *testing.T, builder *Builder, identity *basev1.ServiceIdentity) string {
+	t.Helper()
+	root := filepath.Join(identity.GetWorkspacePath(), identity.GetRelativeToWorkspace())
+	response, err := builder.Build(t.Context(), &builderv1.BuildRequest{
+		OutputDirectory: filepath.Join(root, "builder"),
+		BuildContext: &builderv1.BuildContext{Kind: &builderv1.BuildContext_DockerBuildContext{
+			DockerBuildContext: &builderv1.DockerBuildContext{DockerRepository: "registry.example.com"},
+		}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, builderv1.BuildStatus_SUCCESS, response.GetState().GetState(), response.GetState().GetMessage())
+	plan := response.GetResult().GetDockerBuildPlan()
+	require.Len(t, plan.GetRecipes(), 1)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+	docker := func(args ...string) string {
+		t.Helper()
+		output, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+		require.NoError(t, err, "%s", output)
+		return strings.TrimSpace(string(output))
+	}
+	image := fmt.Sprintf("codefly-built-image-test:%d", time.Now().UnixNano())
+	arch := docker("version", "--format", "{{.Server.Arch}}")
+	docker("build", "--progress=plain", "--platform", "linux/"+arch, "--build-arg", "TARGETARCH="+arch,
+		"-t", image, "-f", filepath.Join(root, "builder", plan.GetRecipes()[0].GetDockerfile()), root)
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		output, err := exec.CommandContext(cleanup, "docker", "image", "rm", image).CombinedOutput()
+		require.NoError(t, err, "%s", output)
+	})
+	// The handoff names the image by content. An engine that keeps no
+	// repository digest for an image it built itself cannot express it, and
+	// the CLI refuses the handoff there too.
+	built := docker("image", "inspect", "--format", "{{join .RepoDigests \"\\n\"}}", image)
+	if built == "" {
+		t.Skip("this container engine exposes no repository digest for a locally built image (it needs the containerd image store)")
+	}
+	return strings.Split(built, "\n")[0]
+}
+
+func testCreateToRun(t *testing.T, runtimeContext *basev1.RuntimeContext, withConnect, builtImage bool) {
 	wool.SetGlobalLogLevel(wool.DEBUG)
 	ctx := context.Background()
 
@@ -231,6 +293,11 @@ func testCreateToRun(t *testing.T, runtimeContext *basev1.RuntimeContext, withCo
 		require.Empty(t, syncResponse.GetChangedFiles(), "a newly created service must already be sync-clean")
 	}()
 
+	runtimeImage := ""
+	if builtImage {
+		runtimeImage = buildServiceImage(t, builder, identity)
+	}
+
 	// Now run it
 	runtime := NewRuntime(NewService())
 
@@ -258,6 +325,7 @@ func testCreateToRun(t *testing.T, runtimeContext *basev1.RuntimeContext, withCo
 
 	cleanupRuntime(t, runtime)
 	init, err := runtime.Init(ctx, &runtimev1.InitRequest{
+		RuntimeImage:            runtimeImage,
 		RuntimeContext:          runtimeContext,
 		ProposedNetworkMappings: networkMappings})
 	require.NoError(t, err)
@@ -265,6 +333,10 @@ func testCreateToRun(t *testing.T, runtimeContext *basev1.RuntimeContext, withCo
 	require.Equal(t, runtimev1.InitStatus_READY, init.GetStatus().GetState(), init.GetStatus().GetMessage())
 
 	testRun(t, runtime, ctx, identity, networkMappings)
+
+	if builtImage {
+		requireServedByBuiltImage(t, runtime, runtimeImage)
+	}
 
 	// Test Connect endpoint (if configured)
 	testConnectEndpoint(t, runtime, ctx, identity, networkMappings)
@@ -274,6 +346,33 @@ func testCreateToRun(t *testing.T, runtimeContext *basev1.RuntimeContext, withCo
 	require.NoError(t, err)
 	require.Equal(t, runtimev1.TestRunResult_PASSED, test.GetResult().GetState(), test.GetResult().GetMessage())
 
+}
+
+// requireServedByBuiltImage proves what answered testRun: the container the
+// agent started runs the image it was handed, the agent compiled nothing, and
+// that container's death is the service's.
+func requireServedByBuiltImage(t *testing.T, runtime *Runtime, image string) {
+	t.Helper()
+	require.NotNil(t, runtime.builtContainer, "no container was started from the built image")
+	id, err := runtime.builtContainer.ContainerID()
+	require.NoError(t, err)
+	inspect := func(format string) string {
+		output, err := exec.CommandContext(t.Context(), "docker", "container", "inspect", "--format", format, id).CombinedOutput()
+		require.NoError(t, err, "%s", output)
+		return strings.TrimSpace(string(output))
+	}
+	want, err := resources.ParseBuiltImage(image)
+	require.NoError(t, err)
+	require.Equal(t, want.FullName(), inspect("{{.Config.Image}}"))
+	require.Equal(t, "[]", inspect("{{.Mounts}}"), "a built image serves from its own files; no source is mounted")
+	_, compiled := runtime.RunnerEnvironment.HostExecutable()
+	require.False(t, compiled, "the agent compiled the source although it was handed an image")
+
+	// The service is that container. Killing it behind the agent's back must
+	// revoke readiness, as an unexpected exit of the native binary does.
+	output, err := exec.CommandContext(t.Context(), "docker", "kill", id).CombinedOutput()
+	require.NoError(t, err, "%s", output)
+	requireEventualStatus(t, runtime, runtimev1.StartStatus_ERROR)
 }
 
 func testRun(t *testing.T, runtime *Runtime, ctx context.Context, identity *basev1.ServiceIdentity, networkMappings []*basev1.NetworkMapping) {
