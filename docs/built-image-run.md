@@ -5,17 +5,26 @@ the artifact a deployment runs — instead of compiling the checkout.
 
 ## Selecting it
 
-Run the service in the `container` runtime context. Per service, in
-`preferences.codefly.yaml` at the workspace root (not committed):
+Run the service in the `container` runtime context. For one run:
 
-```yaml
-runtime:
-  by-service:
-    orders: container      # this service runs from its image
-  by-agent:
-    go-grpc: container     # or every go-grpc service does
+```sh
+codefly run service --runtime-context-for orders=container
+codefly run service --runtime-context-for agent:go-grpc=container
 ```
 
+As a named profile the workspace shares (`workspace.codefly.yaml`), selected
+with `--profile built`:
+
+```yaml
+run-profiles:
+  built:
+    runtime:
+      by-service:
+        orders: container
+```
+
+A developer's standing default goes in `preferences.codefly.yaml` (the same
+`runtime:` block, not committed); the run's selection outranks it.
 `--runtime-context container` selects it for the whole run. Every other service
 keeps the context it had, so one run mixes native services with built images.
 
