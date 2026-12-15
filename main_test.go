@@ -366,8 +366,7 @@ func requireServedByBuiltImage(t *testing.T, runtime *Runtime, image string) {
 	require.NoError(t, err)
 	require.Equal(t, want.FullName(), inspect("{{.Config.Image}}"))
 	require.Equal(t, "[]", inspect("{{.Mounts}}"), "a built image serves from its own files; no source is mounted")
-	_, compiled := runtime.RunnerEnvironment.HostExecutable()
-	require.False(t, compiled, "the agent compiled the source although it was handed an image")
+	require.Nil(t, runtime.RunnerEnvironment, "a run that starts the image prepared a toolchain it never uses")
 
 	// The service is that container. Killing it behind the agent's back must
 	// revoke readiness, as an unexpected exit of the native binary does.

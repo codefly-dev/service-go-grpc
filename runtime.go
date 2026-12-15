@@ -62,6 +62,12 @@ type Runtime struct {
 	builtImage      *resources.DockerImage
 	builtImageLocal bool
 	builtContainer  *dockerrun.DockerEnvironment
+
+	// toolchainMu serializes ensureToolchain: Init, Test, Lint and Build each
+	// run on their own gRPC goroutine. toolchainReady is cleared by Init, which
+	// re-initializes the environment as it always has.
+	toolchainMu    sync.Mutex
+	toolchainReady bool
 	// runnerCancel cancels the context the current runner's supervise
 	// goroutine waits on. We cancel it BEFORE any intentional stop (a
 	// hot-reload rebuild-replace or an explicit Stop) so the goroutine can
@@ -350,18 +356,17 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtim
 		s.Watcher.Resume()
 	}
 
-	if s.RunnerEnvironment == nil {
-		s.Wool.Trace("creating runner")
-		err = s.CreateRunnerEnvironment(ctx)
-		if err != nil {
-			return s.Base.Runtime.InitErrorf(err, "cannot create runner environment")
+	// A service started from its image compiles nothing, so no toolchain is
+	// prepared for it here: preparing one meant a host with no usable Go
+	// toolchain failed a run that needed none. Test, Lint and Build prepare it
+	// when they are asked for (ensureToolchain).
+	if s.builtImage == nil {
+		s.toolchainMu.Lock()
+		s.toolchainReady = false
+		s.toolchainMu.Unlock()
+		if err = s.ensureToolchain(ctx); err != nil {
+			return s.Base.Runtime.InitErrorf(err, "cannot prepare the go runner")
 		}
-	}
-
-	err = s.RunnerEnvironment.Init(ctx)
-	if err != nil {
-		s.Wool.Error("cannot init the go runner", wool.ErrField(err))
-		return s.Base.Runtime.InitError(err)
 	}
 
 	s.Wool.Trace("runner init done")
@@ -369,6 +374,53 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtim
 	s.Wool.Info("successful init of runner")
 
 	return s.Base.Runtime.InitResponse()
+}
+
+// ensureToolchain creates and initializes the runner environment when the
+// runtime holds none. Init does it for a run that compiles the source; a run
+// that starts the built image leaves it to the first Test, Lint or Build.
+func (s *Runtime) ensureToolchain(ctx context.Context) error {
+	s.toolchainMu.Lock()
+	defer s.toolchainMu.Unlock()
+	if s.toolchainReady {
+		return nil
+	}
+	if s.RunnerEnvironment == nil {
+		s.Wool.Trace("creating runner")
+		if err := s.CreateRunnerEnvironment(ctx); err != nil {
+			return s.Wool.Wrapf(err, "cannot create runner environment")
+		}
+	}
+	if err := s.RunnerEnvironment.Init(ctx); err != nil {
+		s.Wool.Error("cannot init the go runner", wool.ErrField(err))
+		return err
+	}
+	s.toolchainReady = true
+	return nil
+}
+
+// Test, Lint and Build are the generic Go implementations, reached through
+// ensureToolchain: on a run that started the built image they are the first
+// thing to need a toolchain.
+func (s *Runtime) Test(ctx context.Context, req *runtimev1.TestRequest) (*runtimev1.TestResponse, error) {
+	if err := s.ensureToolchain(s.Wool.Inject(ctx)); err != nil {
+		return nil, err
+	}
+	return s.Runtime.Test(ctx, req)
+}
+
+func (s *Runtime) Lint(ctx context.Context, req *runtimev1.LintRequest) (*runtimev1.LintResponse, error) {
+	if err := s.ensureToolchain(s.Wool.Inject(ctx)); err != nil {
+		return nil, err
+	}
+	return s.Runtime.Lint(ctx, req)
+}
+
+func (s *Runtime) Build(ctx context.Context, req *runtimev1.BuildRequest) (*runtimev1.BuildResponse, error) {
+	if err := s.ensureToolchain(s.Wool.Inject(ctx)); err != nil {
+		return nil, err
+	}
+	return s.Runtime.Build(ctx, req)
 }
 
 // nextGeneration opens a new start attempt and returns its generation.
@@ -731,10 +783,10 @@ func (s *Runtime) Start(ctx context.Context, req *runtimev1.StartRequest) (*runt
 	return resp, nil
 }
 
-// Build, Test, Lint, Information are INHERITED from *goruntime.Runtime.
-// The generic implementations shell out to go build / go test -json -cover
-// / go vet with the same RunnerEnvironment and SourceLocation this layer
-// sets up.
+// Information is INHERITED from *goruntime.Runtime. Build, Test and Lint
+// delegate to it once a toolchain exists (ensureToolchain): the generic
+// implementations shell out to go build / go test -json -cover / go vet with
+// the RunnerEnvironment and SourceLocation this layer sets up.
 
 func (s *Runtime) Stop(ctx context.Context, req *runtimev1.StopRequest) (*runtimev1.StopResponse, error) {
 	defer s.Wool.Catch()
