@@ -55,7 +55,7 @@ func TestInitSelectsTheImageTheManifestNamesOverTheOneTheRunBuilt(t *testing.T) 
 			if tc.want == "" && tc.container && tc.refusal == "" {
 				// No image at all is the toolchain container run; selection is
 				// what is under test, so stop before one is created.
-				image, fromManifest, err := resources.SelectRuntimeImage(tc.manifest, tc.supplied)
+				image, fromManifest, err := dockerrun.SelectRuntimeImage(tc.manifest, tc.supplied)
 				require.NoError(t, err)
 				require.Nil(t, image)
 				require.False(t, fromManifest)

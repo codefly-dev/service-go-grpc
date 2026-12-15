@@ -9,6 +9,7 @@ import (
 	"github.com/codefly-dev/core/languages"
 	"github.com/codefly-dev/core/network"
 	runners "github.com/codefly-dev/core/runners/base"
+	"github.com/codefly-dev/core/runners/dockerrun"
 	"github.com/codefly-dev/core/shared"
 	"github.com/codefly-dev/core/wool"
 	"github.com/stretchr/testify/require"
@@ -361,7 +362,7 @@ func requireServedByBuiltImage(t *testing.T, runtime *Runtime, image string) {
 		require.NoError(t, err, "%s", output)
 		return strings.TrimSpace(string(output))
 	}
-	want, err := resources.ParseRuntimeImage(image)
+	want, err := dockerrun.ParseRuntimeImage(image)
 	require.NoError(t, err)
 	require.Equal(t, want.FullName(), inspect("{{.Config.Image}}"))
 	require.Equal(t, "[]", inspect("{{.Mounts}}"), "a built image serves from its own files; no source is mounted")

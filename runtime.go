@@ -268,7 +268,7 @@ func (s *Runtime) Init(ctx context.Context, req *runtimev1.InitRequest) (*runtim
 	// valid supplied image must not hide a manifest pinned to `latest`, nor a
 	// native run a manifest the next container run would refuse. Only a
 	// container run starts an image.
-	image, fromManifest, err := resources.SelectRuntimeImage(s.GoGrpc.Settings.ServiceImage, req.GetRuntimeImage())
+	image, fromManifest, err := dockerrun.SelectRuntimeImage(s.GoGrpc.Settings.ServiceImage, req.GetRuntimeImage())
 	if err != nil {
 		return s.Base.Runtime.InitErrorf(err, "cannot select the image to run")
 	}
