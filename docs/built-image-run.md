@@ -73,6 +73,11 @@ It is named `codefly-image.<service's codefly name>` and labelled with its
 service, or to another run's recovery scope, is refused, and neither the failed
 start nor `Stop` nor `Destroy` removes it.
 
+It runs as a deployment runs the image: a read-only root filesystem with a
+writable `/tmp`, every capability dropped and no privilege escalation. A service
+that writes beside its binary fails here, as it would once delivered. CPU and
+memory limits are not applied locally.
+
 ## What it replaces
 
 Before this, the `container` context mounted the checkout into the pinned Go
