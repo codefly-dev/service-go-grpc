@@ -14,9 +14,9 @@ permissions:
 
 jobs:
   publish:
-    uses: codefly-dev/cli/.github/workflows/publish-agent.yml@v0.1.258
+    uses: codefly-dev/cli/.github/workflows/publish-agent.yml@v0.1.273
     with:
       bump: ${{ inputs.bump }}
-      codefly-version: v0.1.258
+      codefly-version: v0.1.273
     secrets:
       release-token: ${{ secrets.GH_PAT }}
